@@ -139,11 +139,11 @@
   .copybtn:active{color:var(--text)}
   /* per-message pin button + pinned tray */
   .msg{position:relative}
-  .pinbtn{position:absolute;top:4px;font-size:12px;line-height:1;padding:2px 5px;
-          border-radius:6px;background:transparent;color:var(--dim);opacity:.4}
-  .pinbtn:active{opacity:1;color:var(--amber)}
-  .you .pinbtn{right:4px}
-  .me .pinbtn{left:4px}
+  .pinbtn{position:absolute;top:5px;font-size:14px;line-height:1;padding:3px 7px;
+          border-radius:7px;background:rgba(139,148,167,.16);color:var(--text);opacity:.85}
+  .pinbtn:active{opacity:1;background:var(--amber);color:#06231f}
+  .you .pinbtn{right:5px}
+  .me .pinbtn{left:5px}
   #pinned{display:none;flex-direction:column;gap:6px;padding:8px 16px 0;
           border-bottom:1px solid var(--line);background:var(--panel);
           max-height:34%;overflow-y:auto}

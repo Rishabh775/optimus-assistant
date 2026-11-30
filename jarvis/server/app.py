@@ -505,7 +505,8 @@ def create_app() -> FastAPI:
 
     @app.get("/")
     def index():
-        return FileResponse(_STATIC / "index.html")
+        return FileResponse(_STATIC / "index.html",
+                            headers={"Cache-Control": "no-cache"})
 
     app.mount("/static", StaticFiles(directory=_STATIC), name="static")
 
