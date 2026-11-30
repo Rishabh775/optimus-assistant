@@ -59,6 +59,7 @@ calls run quietly in the background unless they need approval.
 - `/jobs` — job pipeline summary
 - `/reminders` — pending reminders
 - `/status` — configuration and memory
+- `/pin` — pin the last message to the top · `/unpin [n]` — clear pins
 - `/auto [on|off]` — toggle confirmations
 - `/voice [on|off]` — spoken replies for typed messages
 - `/wake [on|off]` — the wake-word voice loop
@@ -68,7 +69,7 @@ calls run quietly in the background unless they need approval.
 **Keys**
 `Enter` send · `F2` push-to-talk · `F3` voice · `F4` wake · `Esc` stop speech
 `Ctrl+Q` quit · `Ctrl+L` clear · `Ctrl+N` new · `Ctrl+T` confirmations
-`Ctrl+R` reminders · `F1` help
+`Ctrl+R` reminders · `Ctrl+P` pin last · `F1` help
 """
 
 _EVENT_STYLES = {
@@ -87,6 +88,16 @@ class UserMessage(Static):
 class AssistantMessage(Markdown):
     def __init__(self, markdown: str = ""):
         super().__init__(markdown)
+
+
+class PinnedMessage(Markdown):
+    """A message pinned to the top of the chat (persists while new messages
+    stream in below)."""
+
+    def __init__(self, content: str, by: str = "soundwave"):
+        if by == "you":
+            content = f"**you** — {escape(content)}"
+        super().__init__(content)
 
 
 class EventMessage(Static):
@@ -180,6 +191,27 @@ class OptimusTUI(App):
     #rail-meta { color: $text-muted; margin-top: 1; }
 
     #main { width: 1fr; padding: 0 1 0 2; }
+    #pinned {
+        display: none;
+        height: auto;
+        max-height: 32%;
+        border: solid $line;
+        background: $panel;
+        padding: 1 1 0 1;
+        margin: 0 0 1 0;
+        scrollbar-gutter: stable;
+    }
+    #pinned-bar {
+        color: $warning;
+        text-style: bold;
+        margin: 0 0 1 0;
+    }
+    PinnedMessage {
+        border-left: thick $warning;
+        padding: 0 1;
+        margin: 0 0 1 0;
+        width: 100%;
+    }
     #chat {
         height: 1fr;
         padding: 1 2;
@@ -241,6 +273,7 @@ class OptimusTUI(App):
         Binding("ctrl+n", "new_session", "New"),
         Binding("ctrl+t", "toggle_auto", "Confirmations"),
         Binding("ctrl+r", "reminders", "Reminders"),
+        Binding("ctrl+p", "pin", "Pin last"),
         Binding("f1", "help", "Help"),
         Binding("f2", "talk", "Talk"),
         Binding("f3", "toggle_voice", "Voice"),
@@ -270,6 +303,8 @@ class OptimusTUI(App):
         self._wake_thread = None
         self._delta_buf = []
         self._last_flush = 0.0
+        self._messages = []   # transcript of pinnable messages (kind, text)
+        self._pins = []       # pinned messages (kind, text)
 
     # ------------------------------------------------------------ compose --
 
@@ -290,11 +325,13 @@ class OptimusTUI(App):
                              variant="primary")
                 yield Static("", id="rail-meta")
             with Vertical(id="main"):
+                with VerticalScroll(id="pinned"):
+                    yield Static("📌 Pinned — /unpin to clear", id="pinned-bar")
                 with VerticalScroll(id="chat"):
                     yield WelcomePanel(self._name)
         yield Input(placeholder="Ask Soundwave…", id="prompt")
         yield Static("Enter send · F2 talk · F4 wake · F3 voice · Esc stop "
-                     "· Ctrl+Q quit · /help", id="hints")
+                     "· Ctrl+P pin · Ctrl+Q quit · /help", id="hints")
 
     def on_mount(self) -> None:
         if self._provided_agent is not None:
@@ -366,6 +403,7 @@ class OptimusTUI(App):
         return self.query_one("#chat", VerticalScroll)
 
     def _add_user(self, text: str) -> None:
+        self._messages.append({"kind": "user", "text": text})
         self._chat().mount(UserMessage(text))
         self.call_after_refresh(self._scroll_end)
 
@@ -374,6 +412,7 @@ class OptimusTUI(App):
         self.call_after_refresh(self._scroll_end)
 
     def _add_assistant_text(self, markdown: str) -> None:
+        self._messages.append({"kind": "assistant", "text": markdown})
         self._chat().mount(AssistantMessage(markdown))
         self.call_after_refresh(self._scroll_end)
 
@@ -395,6 +434,49 @@ class OptimusTUI(App):
         self._stream_widget = None
         self._delta_buf.clear()
         self._last_flush = time.monotonic()
+
+    # ------------------------------------------------------------ pinning --
+
+    def _pin_last(self) -> None:
+        """Pin the most recent user or assistant message to the top."""
+        if not self._messages:
+            self.notify("Nothing to pin yet.", severity="warning")
+            return
+        last = self._messages[-1]
+        self._pin_message(last["text"], last["kind"])
+
+    def _pin_message(self, text: str, kind: str) -> None:
+        if any(p["kind"] == kind and p["text"] == text for p in self._pins):
+            self.notify("That message is already pinned.", severity="warning")
+            return
+        self._pins.append({"kind": kind, "text": text})
+        self._render_pins()
+        self._add_event("Pinned to the top — /unpin to clear", "note")
+
+    def _unpin(self, index: int = None) -> None:
+        if index is not None:
+            if 1 <= index <= len(self._pins):
+                self._pins.pop(index - 1)
+            else:
+                self.notify("No pinned message at that index.",
+                            severity="warning")
+        else:
+            self._pins.clear()
+        self._render_pins()
+
+    def _render_pins(self) -> None:
+        try:
+            pinned = self.query_one("#pinned", VerticalScroll)
+        except Exception:
+            return
+        pinned.remove_children(PinnedMessage)
+        if not self._pins:
+            pinned.display = False
+            return
+        pinned.display = True
+        for p in self._pins:
+            by = "you" if p["kind"] == "user" else "soundwave"
+            pinned.mount(PinnedMessage(p["text"], by=by))
 
     # ------------------------------------------------------ agent events --
 
@@ -658,6 +740,8 @@ class OptimusTUI(App):
         self._stream_text = final
         self._write_stream(final)
         self._stream_widget = None
+        if final:
+            self._messages.append({"kind": "assistant", "text": final})
         voice_turn = self._voice_turn
         self._voice_turn = False
         self._busy = False
@@ -777,6 +861,17 @@ class OptimusTUI(App):
             self._start_briefing()
         elif cmd == "/jobs":
             self._show_jobs()
+        elif cmd == "/pin":
+            self._pin_last()
+        elif cmd == "/unpin":
+            if rest:
+                try:
+                    self._unpin(int(rest))
+                except ValueError:
+                    self._add_event(
+                        "/unpin takes an optional 1-based index", "error")
+            else:
+                self._unpin()
         elif cmd == "/wake":
             if rest.lower() in ("on", "1", "true", "yes"):
                 if not self._wake_on:
@@ -816,6 +911,7 @@ class OptimusTUI(App):
         chat = self._chat()
         chat.remove_children()
         self._stream_widget = None
+        self._messages.clear()
         chat.mount(WelcomePanel(self._name))
         self.call_after_refresh(self._scroll_end)
 
@@ -932,6 +1028,9 @@ class OptimusTUI(App):
 
     def action_reminders(self) -> None:
         self._handle_command("/reminders")
+
+    def action_pin(self) -> None:
+        self._pin_last()
 
     def action_help(self) -> None:
         self._handle_command("/help")

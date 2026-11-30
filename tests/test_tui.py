@@ -1,9 +1,11 @@
 """Headless tests for the Textual frontend (no real agent/model)."""
 import asyncio
 
+from textual.containers import VerticalScroll
 from textual.widgets import Input, Markdown
 
-from jarvis.tui import ConfirmScreen, EventMessage, OptimusTUI, UserMessage
+from jarvis.tui import (ConfirmScreen, EventMessage, OptimusTUI, PinnedMessage,
+                        UserMessage)
 
 
 class FakeAgent:
@@ -126,4 +128,40 @@ def test_sidebar_layout_and_toggles():
             app._set_status()
             assert app.query_one("#btn-voice").label == "Voice: on"
             assert app.query_one("#status") is not None
+    asyncio.run(run())
+
+
+def test_pin_and_unpin_message():
+    async def run():
+        app = OptimusTUI(agent=FakeAgent())
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            assert not app.query_one("#pinned", VerticalScroll).display
+
+            app._add_user("pin this please")
+            app._add_assistant_text("**Important** answer")
+
+            # pin the most recent message (the assistant answer)
+            app._pin_last()
+            await pilot.pause()
+            pinned = app.query_one("#pinned", VerticalScroll)
+            assert pinned.display
+            assert len(app.query(PinnedMessage)) == 1
+            assert len(app._pins) == 1
+
+            # pinning the same message again is a no-op
+            app._pin_last()
+            assert len(app._pins) == 1
+
+            # pin a user message too
+            app._messages.append({"kind": "user", "text": "hello"})
+            app._pin_last()
+            assert len(app._pins) == 2
+
+            # clear all pins
+            app._unpin()
+            await pilot.pause()
+            assert not app.query_one("#pinned", VerticalScroll).display
+            assert len(app.query(PinnedMessage)) == 0
+            app.exit()
     asyncio.run(run())
