@@ -632,10 +632,12 @@
         row.innerHTML = '<span class="t"></span>' +
           '<button class="kebab" data-a="menu" aria-label="Chat options">⋯</button>' +
           '<span class="act">' +
+            '<button data-a="pin">' + (s.pinned ? 'Unpin' : 'Pin') + '</button>' +
             '<button data-a="rename">Rename</button>' +
             '<button data-a="del">Delete</button>' +
           '</span>';
-        row.querySelector('.t').innerHTML = esc(title) + '<small>' +
+        row.querySelector('.t').innerHTML =
+          (s.pinned ? '<span class="pinmark">📌</span> ' : '') + esc(title) + '<small>' +
           clock(s.updated_at) + ' · ' + esc((s.last || '').slice(0, 36)) + '</small>';
         row.addEventListener('click', function (e) {
           if (e.target.getAttribute('data-a')) return;
@@ -647,6 +649,10 @@
             if (r !== row) r.classList.remove('open');
           });
           row.classList.toggle('open');
+        });
+        row.querySelector('[data-a=pin]').addEventListener('click', function () {
+          fetch('/api/sessions/' + s.id, { method: 'PATCH', headers: headers(),
+            body: JSON.stringify({ pinned: !s.pinned }) }).then(loadSessions);
         });
         row.querySelector('[data-a=rename]').addEventListener('click', function () {
           var t = prompt('Rename chat:', title);

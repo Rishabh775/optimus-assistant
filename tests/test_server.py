@@ -120,6 +120,31 @@ def test_sessions_crud_flow(client):
     assert all(r["id"] != sid for r in rows)
 
 
+def test_session_pin_sorts_first(client):
+    a = client.post("/api/sessions", json={}, headers=_auth(client)).json()["id"]
+    b = client.post("/api/sessions", json={}, headers=_auth(client)).json()["id"]
+    srv.store.add_message(b, "user", "bump")   # make b definitively newer
+
+    # pin the older chat -> it jumps to the top of the list
+    r = client.patch(f"/api/sessions/{a}", json={"pinned": True},
+                     headers=_auth(client))
+    assert r.status_code == 200
+    rows = client.get("/api/sessions", headers=_auth(client)).json()
+    assert rows[0]["id"] == a and rows[0]["pinned"] is True
+
+    # unpin -> back to recency order (b is newer)
+    client.patch(f"/api/sessions/{a}", json={"pinned": False},
+                 headers=_auth(client))
+    rows = client.get("/api/sessions", headers=_auth(client)).json()
+    assert rows[0]["id"] == b and rows[0]["pinned"] is False
+
+    # rename + pin together still work (backward compatible with {title})
+    client.patch(f"/api/sessions/{a}", json={"title": "hi", "pinned": True},
+                 headers=_auth(client))
+    rows = client.get("/api/sessions", headers=_auth(client)).json()
+    assert rows[0]["id"] == a and rows[0]["title"] == "hi"
+
+
 # ---- websocket chat ----
 
 def test_ws_chat_streams_and_persists(client, monkeypatch):

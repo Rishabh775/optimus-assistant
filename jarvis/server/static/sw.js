@@ -4,8 +4,8 @@
 //   - HTML shell ("/"): network-first, fall back to cache offline  -> updates
 //     always arrive immediately, avoiding the old stale-login bug
 //   - API + WebSocket: never intercepted (always live)
-const STATIC_CACHE = "soundwave-static-v2";
-const SHELL_CACHE = "soundwave-shell-v2";
+const STATIC_CACHE = "soundwave-static-v3";
+const SHELL_CACHE = "soundwave-shell-v3";
 
 const STATIC_ASSETS = [
   "/static/vendor/marked.min.js",

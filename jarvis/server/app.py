@@ -10,7 +10,7 @@ Agent pipeline to a phone (PWA) over the tailnet / LAN:
     POST /api/sessions            new chat session
     GET  /api/sessions            sidebar list (newest first)
     GET  /api/sessions/{sid}/messages
-    PATCH /api/sessions/{sid}     {title}
+    PATCH /api/sessions/{sid}     {title?, pinned?}
     DELETE /api/sessions/{sid}    delete + cascade messages
     GET  /api/reminders           pending reminders (scheduler/proactive.py)
     POST /api/reminders           {message, at, repeat} -> schedule
@@ -154,8 +154,9 @@ class _TokenIn(BaseModel):
     token: str
 
 
-class _TitleIn(BaseModel):
-    title: str
+class _SessionPatchIn(BaseModel):
+    title: str | None = None
+    pinned: bool | None = None
 
 
 class _ReminderIn(BaseModel):
@@ -247,12 +248,15 @@ def create_app() -> FastAPI:
         return store.get_messages(sid, limit=limit or None)
 
     @app.patch("/api/sessions/{sid}")
-    def rename_session(sid: str, body: _TitleIn,
-                       authorization: str | None = Header(default=None)):
+    def patch_session(sid: str, body: _SessionPatchIn,
+                      authorization: str | None = Header(default=None)):
         _bearer(authorization)
         if not store.session_exists(sid):
             raise HTTPException(status_code=404, detail="no such session")
-        store.rename_session(sid, body.title.strip() or "untitled")
+        if body.title is not None:
+            store.rename_session(sid, body.title.strip() or "untitled")
+        if body.pinned is not None:
+            store.update_session(sid, pinned=body.pinned)
         return {"ok": True}
 
     @app.delete("/api/sessions/{sid}")
