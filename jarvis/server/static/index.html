@@ -10,7 +10,7 @@
 <style>
   :root{--bg:#0f1115;--panel:#161a21;--panel2:#1d2230;--line:#252b38;
         --text:#e8ecf4;--dim:#8b94a7;--accent:#35d0ba;--accent2:#4aa8ff;
-        --rail:270px}
+        --amber:#ffb454;--rail:270px}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{height:100%;overscroll-behavior:none}
   body{margin:0;font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif;
@@ -137,6 +137,31 @@
   .copybtn{position:absolute;top:8px;right:8px;background:var(--panel2);color:var(--dim);
            border:1px solid var(--line);border-radius:6px;font-size:12px;padding:3px 8px;font-weight:500}
   .copybtn:active{color:var(--text)}
+  /* per-message pin button + pinned tray */
+  .msg{position:relative}
+  .pinbtn{position:absolute;top:4px;font-size:12px;line-height:1;padding:2px 5px;
+          border-radius:6px;background:transparent;color:var(--dim);opacity:.4}
+  .pinbtn:active{opacity:1;color:var(--amber)}
+  .you .pinbtn{right:4px}
+  .me .pinbtn{left:4px}
+  #pinned{display:none;flex-direction:column;gap:6px;padding:8px 16px 0;
+          border-bottom:1px solid var(--line);background:var(--panel);
+          max-height:34%;overflow-y:auto}
+  #pinned.on{display:flex}
+  #pinned .pbar{display:flex;align-items:center;justify-content:space-between;
+                color:var(--amber);font-size:11px;font-weight:700;
+                letter-spacing:.05em;text-transform:uppercase}
+  #pinned .pbar button{background:transparent;color:var(--dim);font-size:11px;
+                       padding:2px 8px;border-radius:6px;font-weight:500}
+  #pinned .pmsg{position:relative;background:var(--panel2);border:1px solid var(--line);
+                border-left:3px solid var(--amber);border-radius:10px;
+                padding:8px 30px 8px 10px;font-size:13.5px;word-break:break-word;
+                max-height:96px;overflow:hidden}
+  #pinned .pmsg p{margin:.3em 0}
+  #pinned .pmsg ul,#pinned .pmsg ol{margin:.3em 0;padding-left:1.4em}
+  #pinned .pmsg .unpin{position:absolute;top:3px;right:3px;background:transparent;
+                       color:var(--dim);font-size:13px;padding:2px 6px;border-radius:6px}
+  #pinned .pmsg .unpin:active{color:#ff6b6b}
   /* syntax highlight theme (tuned to the app palette) */
   .hljs{color:#e8ecf4}
   .hljs-comment,.hljs-quote{color:#6b7280;font-style:italic}
@@ -283,6 +308,7 @@
       <span class="dot" id="dot"></span>
       <h1 id="stitle"></h1>
     </header>
+    <div id="pinned"></div>
     <div id="log"></div>
     <div id="empty"></div>
     <div id="att"></div>
@@ -344,6 +370,7 @@
   var $ = function (s) { return document.querySelector(s); };
   var log = $('#log'), ws = null, busy = false, sid = null, typing = null, streamEl = null;
   var deletedSids = {};            // late replies for deleted chats must be ignored
+  var pins = [];                   // pinned messages for the current session
 
   // Keep the app sized to the VISUAL viewport so the Android soft keyboard
   // resizes the layout instead of covering the composer.
@@ -422,6 +449,7 @@
     d.className = cls || 'msg you';
     d.textContent = t;
     log.appendChild(d);
+    if (cls === 'msg me') decoratePin(d, 'user', t);
     scroll();
     return d;
   }
@@ -496,8 +524,58 @@
     d.className = 'msg you';
     log.appendChild(d);
     renderMd(d, text);
+    decoratePin(d, 'assistant', text);
     scroll();
     return d;
+  }
+
+  // ---- pin a message to the top ----
+  function decoratePin(el, role, text) {
+    var btn = document.createElement('button');
+    btn.className = 'pinbtn';
+    btn.textContent = '📌';
+    btn.type = 'button';
+    btn.title = 'Pin to top';
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      pinMessage(role, text);
+    });
+    el.appendChild(btn);
+  }
+
+  function pinMessage(role, text) {
+    if (!text) return;
+    for (var i = 0; i < pins.length; i++) {
+      if (pins[i].role === role && pins[i].text === text) return;
+    }
+    pins.push({ role: role, text: text });
+    renderPins();
+  }
+
+  function renderPins() {
+    var box = $('#pinned');
+    box.innerHTML = '';
+    if (!pins.length) { box.classList.remove('on'); return; }
+    box.classList.add('on');
+    var bar = document.createElement('div');
+    bar.className = 'pbar';
+    bar.innerHTML = '<span>📌 Pinned</span><button type="button">clear all</button>';
+    bar.querySelector('button').onclick = function () { pins = []; renderPins(); };
+    box.appendChild(bar);
+    pins.forEach(function (p, idx) {
+      var d = document.createElement('div');
+      d.className = 'pmsg';
+      if (p.role === 'assistant') renderMd(d, p.text);
+      else d.textContent = p.text;
+      var u = document.createElement('button');
+      u.className = 'unpin';
+      u.textContent = '✕';
+      u.type = 'button';
+      u.title = 'Unpin';
+      u.onclick = function () { pins.splice(idx, 1); renderPins(); };
+      d.appendChild(u);
+      box.appendChild(d);
+    });
   }
 
   // ---- empty state / suggested prompts ----
@@ -612,6 +690,7 @@
     sid = id;
     busy = false;
     log.innerHTML = '';
+    pins = []; renderPins();
     rowmark(id);
     closeRail();
     fetch('/api/sessions/' + id + '/messages', { headers: headers() }).then(function (r) { return r.json(); }).then(function (msgs) {
@@ -639,6 +718,7 @@
     fetch('/api/sessions', { method: 'POST', headers: headers(), body: JSON.stringify({}) }).then(function (r) { return r.json(); }).then(function (s) {
       sid = s.id;
       log.innerHTML = '';
+      pins = []; renderPins();
       $('#stitle').textContent = 'untitled';
       rowmark(s.id);
       loadSessions();
@@ -1014,6 +1094,7 @@
         if (m.sid === sid) {
           if (streamEl && streamEl.textContent && m.text.indexOf(streamEl.textContent) === 0) {
             renderMd(streamEl, m.text);
+            decoratePin(streamEl, 'assistant', m.text);
           } else {
             if (streamEl) streamEl.remove();
             addAssistant(m.text);
